@@ -18,9 +18,13 @@ class Experiment:
     algo: str  # "ppo" | "bc"
     label: str  # human-readable name used in tables and plots
     policy: PolicyConfig
-    val_set: str
+    val_set: str | list[str]  # one .npz file, or several (e.g. one per shape)
     ppo: PPOConfig | None = None
     bc: BCConfig | None = None
+
+    @property
+    def val_paths(self) -> list[str]:
+        return [self.val_set] if isinstance(self.val_set, str) else list(self.val_set)
 
 
 def _build(cls, raw: dict | None):

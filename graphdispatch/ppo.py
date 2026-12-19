@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import csv
 import time
+from collections import defaultdict
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -48,12 +49,35 @@ class PPOConfig:
     eval_every: int = 10
     # Optional warm start, e.g. "checkpoints/gnn_bc/seed{seed}/best.pt".
     init_checkpoint: str | None = None
+    # Optional training shapes [[n, m], ...] used round-robin, one per iteration; overrides
+    # n_jobs / n_machines (an iteration's batch must share one shape).
+    sizes: list[list[int]] | None = None
+    # Checkpoint selection on the validation set: mean "makespan" (only meaningful when every
+    # validation instance has the same shape) or mean "gap" to the reference (scale-free).
+    select_metric: str = "makespan"
+    # Gradient accumulation bound: a minibatch is processed in chunks of at most this many graph
+    # nodes. Changes memory only, not the update (one optimiser step per minibatch either way).
+    max_chunk_nodes: int = 250_000
 
     def __post_init__(self) -> None:
         if self.advantage not in ("group", "gae"):
             raise ValueError(f"advantage must be 'group' or 'gae', got {self.advantage!r}")
         if self.advantage == "group" and (self.group_size < 2 or self.envs % self.group_size):
             raise ValueError("envs must be a multiple of group_size >= 2")
+        if self.select_metric not in ("makespan", "gap"):
+            raise ValueError(f"select_metric must be 'makespan' or 'gap', got {self.select_metric!r}")
+        if self.sizes is not None and (not self.sizes or any(
+                len(s) != 2 or min(s) < 1 for s in self.sizes)):
+            raise ValueError(f"sizes must be a non-empty list of [n_jobs, n_machines], got {self.sizes!r}")
+        if self.max_chunk_nodes < 1:
+            raise ValueError("max_chunk_nodes must be positive")
+
+    def shape(self, it: int) -> tuple[int, int]:
+        """Training shape (n_jobs, n_machines) of iteration it (1-based)."""
+        if self.sizes:
+            n, m = self.sizes[(it - 1) % len(self.sizes)]
+            return int(n), int(m)
+        return self.n_jobs, self.n_machines
 
 
 def masked_entropy(logits: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
@@ -80,6 +104,8 @@ class PPOTrainer:
         self.cfg, self.policy_cfg, self.seed = cfg, policy_cfg, seed
         self.val_set = val_set
         self.val_ref = np.array([i.reference or np.nan for i in val_set])
+        if cfg.select_metric == "gap" and np.isnan(self.val_ref).any():
+            raise ValueError("select_metric 'gap' needs a reference makespan for every validation instance")
         self.out = Path(out_dir)
         self.out.mkdir(parents=True, exist_ok=True)
         torch.manual_seed(seed)
@@ -92,10 +118,11 @@ class PPOTrainer:
         self.sample_gen = torch.Generator().manual_seed(seed)
 
     # --------------------------------------------------------------- rollout
-    def collect(self):
+    def collect(self, it: int = 1):
         c = self.cfg
+        n_jobs, n_machines = c.shape(it)
         copies = c.group_size if c.advantage == "group" else 1
-        instances = [generate(c.n_jobs, c.n_machines, self.rng) for _ in range(c.envs // copies)]
+        instances = [generate(n_jobs, n_machines, self.rng) for _ in range(c.envs // copies)]
         env = JobShopEnv([inst for inst in instances for _ in range(copies)])
         T, B, N, n = env.N, env.B, env.N, env.n
         buf = {
@@ -141,30 +168,39 @@ class PPOTrainer:
 
         size = len(act)
         mb = size // c.minibatches
+        chunk = max(1, min(mb, c.max_chunk_nodes // feats.shape[1]))
         stats: dict[str, list[float]] = {k: [] for k in ("pi_loss", "v_loss", "entropy", "kl", "clip_frac")}
         self.model.train()
         for _ in range(c.epochs):
             perm = torch.randperm(size)
             for s in range(0, size - mb + 1, mb):
                 ix = perm[s:s + mb]
-                logits, value = self.model(feats[ix], nbrs[ix], cand[ix], mask[ix])
-                logp = torch.log_softmax(logits, -1).gather(1, act[ix, None]).squeeze(1)
-                ratio = (logp - old_logp[ix]).exp()
-                pi_loss = -torch.min(ratio * adv_t[ix],
-                                     ratio.clamp(1 - c.clip, 1 + c.clip) * adv_t[ix]).mean()
-                v_loss = (value - ret_t[ix]).pow(2).mean()
-                ent = masked_entropy(logits, mask[ix]).mean()
-                loss = pi_loss + value_coef * v_loss - c.entropy_coef * ent
                 self.opt.zero_grad()
-                loss.backward()
+                acc: dict[str, float] = defaultdict(float)
+                # Each chunk's loss is a mean over its states; weighting by its share of the
+                # minibatch makes the accumulated gradient equal the full-minibatch gradient.
+                for k in range(0, mb, chunk):
+                    jx = ix[k:k + chunk]
+                    w = len(jx) / mb
+                    logits, value = self.model(feats[jx], nbrs[jx], cand[jx], mask[jx])
+                    logp = torch.log_softmax(logits, -1).gather(1, act[jx, None]).squeeze(1)
+                    ratio = (logp - old_logp[jx]).exp()
+                    pi_loss = -torch.min(ratio * adv_t[jx],
+                                         ratio.clamp(1 - c.clip, 1 + c.clip) * adv_t[jx]).mean()
+                    v_loss = (value - ret_t[jx]).pow(2).mean()
+                    ent = masked_entropy(logits, mask[jx]).mean()
+                    loss = pi_loss + value_coef * v_loss - c.entropy_coef * ent
+                    (loss * w).backward()
+                    with torch.no_grad():
+                        acc["pi_loss"] += w * pi_loss.item()
+                        acc["v_loss"] += w * v_loss.item()
+                        acc["entropy"] += w * ent.item()
+                        acc["kl"] += w * (old_logp[jx] - logp).mean().item()
+                        acc["clip_frac"] += w * ((ratio - 1).abs() > c.clip).float().mean().item()
                 torch.nn.utils.clip_grad_norm_(self.model.parameters(), c.max_grad_norm)
                 self.opt.step()
-                with torch.no_grad():
-                    stats["pi_loss"].append(pi_loss.item())
-                    stats["v_loss"].append(v_loss.item())
-                    stats["entropy"].append(ent.item())
-                    stats["kl"].append((old_logp[ix] - logp).mean().item())
-                    stats["clip_frac"].append(((ratio - 1).abs() > c.clip).float().mean().item())
+                for key, v in acc.items():
+                    stats[key].append(v)
         out = {k: float(np.mean(v)) for k, v in stats.items()}
         y, yhat = ret.ravel(), buf["val"].ravel()
         out["explained_var"] = float(1 - np.var(y - yhat) / (np.var(y) + 1e-12))
@@ -188,7 +224,7 @@ class PPOTrainer:
             # Iteration 0 = the initial (random or warm-started) policy, which is
             # also a valid candidate for the best checkpoint.
             val_ms, val_gap = self.validate()
-            best = (val_ms, 0)
+            best = (self._score(val_ms, val_gap), 0, val_ms, val_gap)
             save_policy(self.out / "best.pt", self.model, {"iter": 0, "seed": self.seed, "ppo": asdict(c)})
             writer.writerow({k: "" for k in fields} | {"iter": 0, "seconds": 0, "episodes": 0,
                                                         "val_makespan": f"{val_ms:.6g}", "val_gap": f"{val_gap:.6g}"})
@@ -196,7 +232,7 @@ class PPOTrainer:
                 frac = 1 - (it - 1) / max(1, c.iterations - 1)
                 for g in self.opt.param_groups:
                     g["lr"] = c.lr * (c.lr_final_frac + (1 - c.lr_final_frac) * frac)
-                buf, ratio = self.collect()
+                buf, ratio = self.collect(it)
                 stats = self.update(buf)
                 row = {"iter": it, "seconds": round(time.perf_counter() - t0, 2),
                        "episodes": it * c.envs, "train_cmax_over_lb": float(ratio.mean()), **stats,
@@ -204,12 +240,15 @@ class PPOTrainer:
                 if it % c.eval_every == 0 or it == c.iterations:
                     val_ms, val_gap = self.validate()
                     row["val_makespan"], row["val_gap"] = val_ms, val_gap
-                    if val_ms < best[0]:
-                        best = (val_ms, it)
+                    if (score := self._score(val_ms, val_gap)) < best[0]:
+                        best = (score, it, val_ms, val_gap)
                         save_policy(self.out / "best.pt", self.model,
                                     {"iter": it, "seed": self.seed, "ppo": asdict(c)})
                 writer.writerow({k: (f"{v:.6g}" if isinstance(v, float) else v) for k, v in row.items()})
                 fh.flush()
         save_policy(self.out / "last.pt", self.model, {"iter": c.iterations, "seed": self.seed, "ppo": asdict(c)})
-        return {"best_val_makespan": best[0], "best_iter": best[1],
-                "train_seconds": time.perf_counter() - t0}
+        return {"best_val_makespan": best[2], "best_val_gap": best[3], "best_iter": best[1],
+                "select_metric": c.select_metric, "train_seconds": time.perf_counter() - t0}
+
+    def _score(self, val_ms: float, val_gap: float) -> float:
+        return val_gap if self.cfg.select_metric == "gap" else val_ms

@@ -34,7 +34,7 @@ def main() -> None:
     torch.set_num_threads(args.threads)
     exp = load_experiment(args.config)
     out = Path(args.out or f"checkpoints/{exp.name}/seed{args.seed}")
-    val_set = load_set(exp.val_set)
+    val_set = [inst for path in exp.val_paths for inst in load_set(path)]
 
     if exp.algo == "ppo":
         result = PPOTrainer(exp.ppo, exp.policy, args.seed, val_set, out).train()

@@ -1,0 +1,8 @@
+val_20x10: 16 x 20x10, CP-SAT 5s each
+  16 solved, 14 proven optimal, 24s
+val_30x10: 16 x 30x10, CP-SAT 5s each
+  16 solved, 15 proven optimal, 21s
+val_40x10: 16 x 40x10, CP-SAT 5s each
+  16 solved, 15 proven optimal, 21s
+val_50x10: 16 x 50x10, CP-SAT 5s each
+  16 solved, 13 proven optimal, 27s

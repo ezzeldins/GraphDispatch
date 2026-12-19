@@ -1,3 +1,5 @@
+import dataclasses
+
 import numpy as np
 import pytest
 import torch
@@ -99,3 +101,46 @@ def test_ppo_smoke(tmp_path, advantage):
     result = PPOTrainer(cfg, PolicyConfig(hidden=16, layers=2), 0, val, tmp_path).train()
     assert np.isfinite(result["best_val_makespan"])
     assert (tmp_path / "best.pt").exists() and (tmp_path / "train_log.csv").exists()
+
+
+def test_chunked_update_matches_full_minibatch(tmp_path):
+    """Gradient accumulation over chunks must give the same parameters as one full minibatch."""
+    def trained_params(max_chunk_nodes):
+        cfg = PPOConfig(n_jobs=4, n_machines=3, iterations=1, envs=8, group_size=4,
+                        max_chunk_nodes=max_chunk_nodes)
+        trainer = PPOTrainer(cfg, PolicyConfig(hidden=16, layers=2), 0, [], tmp_path / str(max_chunk_nodes))
+        # SGD, because Adam's first step (~lr * sign(g)) turns float rounding in near-zero
+        # gradients into lr-sized parameter differences and would hide the comparison.
+        trainer.opt = torch.optim.SGD(trainer.model.parameters(), lr=0.1)
+        buf, _ = trainer.collect()
+        torch.manual_seed(1)  # same minibatch permutation in both runs
+        trainer.update(buf)
+        return torch.cat([p.detach().ravel() for p in trainer.model.parameters()])
+
+    full = trained_params(10**9)           # whole minibatch at once
+    chunked = trained_params(12 * 5)       # 5 states (12 nodes each) per chunk, uneven last chunk
+    assert torch.allclose(full, chunked, atol=1e-6)
+
+
+def test_multi_size_training_with_gap_selection(tmp_path):
+    cfg = PPOConfig(sizes=[[4, 3], [6, 3]], iterations=2, envs=8, group_size=4, eval_every=1,
+                    select_metric="gap")
+    assert [cfg.shape(it) for it in (1, 2, 3)] == [(4, 3), (6, 3), (4, 3)]
+    val = []
+    for n, seed in ((4, 10), (6, 11)):
+        for inst in generate_set(n, 3, count=2, seed=seed):
+            val.append(dataclasses.replace(inst, reference=float(inst.trivial_lower_bound())))
+    trainer = PPOTrainer(cfg, PolicyConfig(hidden=16, layers=2), 0, val, tmp_path)
+    assert trainer.collect(2)[0]["feats"].shape[2] == 18      # iteration 2 trains on 6x3
+    result = trainer.train()
+    assert result["select_metric"] == "gap" and np.isfinite(result["best_val_gap"])
+
+
+def test_ppo_config_validation(tmp_path):
+    with pytest.raises(ValueError):
+        PPOConfig(select_metric="reward")
+    with pytest.raises(ValueError):
+        PPOConfig(sizes=[[10]])
+    with pytest.raises(ValueError):  # gap selection needs references
+        PPOTrainer(PPOConfig(select_metric="gap"), PolicyConfig(hidden=8, layers=1), 0,
+                   generate_set(3, 3, count=1, seed=0), tmp_path)

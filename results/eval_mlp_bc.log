@@ -1,0 +1,13 @@
+[mlp_bc] 10x10: 100 instances
+[mlp_bc] 15x15: 50 instances
+[mlp_bc] 20x20: 50 instances
+[mlp_bc] ta 15x15: 10 instances
+[mlp_bc] ta 20x15: 10 instances
+[mlp_bc] ta 20x20: 10 instances
+[mlp_bc] ta 30x15: 10 instances
+[mlp_bc] ta 30x20: 10 instances
+[mlp_bc] ta 50x15: 10 instances
+[mlp_bc] ta 50x20: 10 instances
+[mlp_bc] ta 100x20: 10 instances
+[mlp_bc] OR-Lib classic: 81 instances
+[mlp_bc] wrote results/eval/mlp_bc.csv

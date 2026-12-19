@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+data/benchmarks/
+report/node_modules/
+checkpoints/*/seed*/last.pt
+.DS_Store

@@ -1,0 +1,4 @@
+test_15x15: 50 x 15x15, CP-SAT 20s each
+  50 solved, 0 proven optimal, 1002s
+test_20x20: 50 x 20x20, CP-SAT 20s each
+  50 solved, 0 proven optimal, 1004s

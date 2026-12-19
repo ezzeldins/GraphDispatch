@@ -1,0 +1,26 @@
+# Ablation: learned critic + GAE on the shaped per-step reward instead of the group-relative baseline.
+name: gnn_bc_ppo_gae
+label: GNN-BC+PPO w/ critic+GAE
+algo: ppo
+val_set: data/val_10x10.npz
+policy:
+  hidden: 32
+  layers: 3
+  relations: [job, machine]
+ppo:
+  n_jobs: 10
+  n_machines: 10
+  iterations: 40
+  envs: 32            # 32 random instances per iteration
+  advantage: gae
+  gae_lambda: 0.95
+  value_coef: 0.5
+  epochs: 2
+  minibatches: 4
+  lr: 3.0e-4
+  lr_final_frac: 0.1
+  clip: 0.2
+  entropy_coef: 0.01
+  max_grad_norm: 0.5
+  eval_every: 5
+  init_checkpoint: checkpoints/gnn_bc/seed{seed}/best.pt

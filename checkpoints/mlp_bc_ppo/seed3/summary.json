@@ -1,0 +1,43 @@
+{
+  "experiment": "mlp_bc_ppo",
+  "label": "MLP-BC+PPO (no message passing)",
+  "algo": "ppo",
+  "seed": 3,
+  "config_file": "configs/mlp_bc_ppo.yaml",
+  "policy": {
+    "hidden": 32,
+    "layers": 3,
+    "relations": []
+  },
+  "algo_config": {
+    "n_jobs": 10,
+    "n_machines": 10,
+    "iterations": 40,
+    "envs": 32,
+    "advantage": "group",
+    "group_size": 8,
+    "epochs": 2,
+    "minibatches": 4,
+    "lr": 0.0003,
+    "lr_final_frac": 0.1,
+    "gamma": 1.0,
+    "gae_lambda": 0.95,
+    "clip": 0.2,
+    "value_coef": 0.5,
+    "entropy_coef": 0.01,
+    "max_grad_norm": 0.5,
+    "eval_every": 5,
+    "init_checkpoint": "checkpoints/mlp_bc/seed{seed}/best.pt"
+  },
+  "best_val_makespan": 906.08,
+  "best_iter": 5,
+  "train_seconds": 535.7518688340206,
+  "env": {
+    "python": "3.12.16",
+    "torch": "2.16.0",
+    "numpy": "2.5.5",
+    "machine": "arm64",
+    "platform": "macOS-26.5-arm64-arm-64bit",
+    "threads": 1
+  }
+}

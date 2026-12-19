@@ -1,0 +1,1 @@
+{"experiment": "mlp_bc", "seed": 1, "best_val_makespan": 911.3, "best_epoch": 5, "train_seconds": 355.39604708296247}

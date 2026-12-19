@@ -1,0 +1,6 @@
+val_10x10: 100 x 10x10, CP-SAT 10s each
+  100 solved, 100 proven optimal, 20s
+test_10x10: 100 x 10x10, CP-SAT 10s each
+  100 solved, 100 proven optimal, 17s
+expert_10x10: 400 x 10x10 optimal schedules
+  400 solved, 400 proven optimal, 71s

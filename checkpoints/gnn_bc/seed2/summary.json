@@ -1,0 +1,32 @@
+{
+  "experiment": "gnn_bc",
+  "label": "GNN-BC (imitation only)",
+  "algo": "bc",
+  "seed": 2,
+  "config_file": "configs/gnn_bc.yaml",
+  "policy": {
+    "hidden": 32,
+    "layers": 3,
+    "relations": [
+      "job",
+      "machine"
+    ]
+  },
+  "algo_config": {
+    "expert_set": "data/expert_10x10.npz",
+    "epochs": 8,
+    "batch_size": 256,
+    "lr": 0.001
+  },
+  "best_val_makespan": 946.24,
+  "best_epoch": 6,
+  "train_seconds": 885.9772496249061,
+  "env": {
+    "python": "3.12.16",
+    "torch": "2.16.0",
+    "numpy": "2.5.5",
+    "machine": "arm64",
+    "platform": "macOS-26.5-arm64-arm-64bit",
+    "threads": 1
+  }
+}

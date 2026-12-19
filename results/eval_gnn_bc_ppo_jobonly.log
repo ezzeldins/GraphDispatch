@@ -1,0 +1,13 @@
+[gnn_bc_ppo_jobonly] 10x10: 100 instances
+[gnn_bc_ppo_jobonly] 15x15: 50 instances
+[gnn_bc_ppo_jobonly] 20x20: 50 instances
+[gnn_bc_ppo_jobonly] ta 15x15: 10 instances
+[gnn_bc_ppo_jobonly] ta 20x15: 10 instances
+[gnn_bc_ppo_jobonly] ta 20x20: 10 instances
+[gnn_bc_ppo_jobonly] ta 30x15: 10 instances
+[gnn_bc_ppo_jobonly] ta 30x20: 10 instances
+[gnn_bc_ppo_jobonly] ta 50x15: 10 instances
+[gnn_bc_ppo_jobonly] ta 50x20: 10 instances
+[gnn_bc_ppo_jobonly] ta 100x20: 10 instances
+[gnn_bc_ppo_jobonly] OR-Lib classic: 81 instances
+[gnn_bc_ppo_jobonly] wrote results/eval/gnn_bc_ppo_jobonly.csv

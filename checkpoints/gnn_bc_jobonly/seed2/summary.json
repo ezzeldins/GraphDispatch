@@ -1,0 +1,31 @@
+{
+  "experiment": "gnn_bc_jobonly",
+  "label": "GNN-BC w/o machine arcs",
+  "algo": "bc",
+  "seed": 2,
+  "config_file": "configs/gnn_bc_jobonly.yaml",
+  "policy": {
+    "hidden": 32,
+    "layers": 3,
+    "relations": [
+      "job"
+    ]
+  },
+  "algo_config": {
+    "expert_set": "data/expert_10x10.npz",
+    "epochs": 8,
+    "batch_size": 256,
+    "lr": 0.001
+  },
+  "best_val_makespan": 936.37,
+  "best_epoch": 6,
+  "train_seconds": 790.1146686670836,
+  "env": {
+    "python": "3.12.16",
+    "torch": "2.16.0",
+    "numpy": "2.5.5",
+    "machine": "arm64",
+    "platform": "macOS-26.5-arm64-arm-64bit",
+    "threads": 1
+  }
+}

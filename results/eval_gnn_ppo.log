@@ -1,0 +1,13 @@
+[gnn_ppo] 10x10: 100 instances
+[gnn_ppo] 15x15: 50 instances
+[gnn_ppo] 20x20: 50 instances
+[gnn_ppo] ta 15x15: 10 instances
+[gnn_ppo] ta 20x15: 10 instances
+[gnn_ppo] ta 20x20: 10 instances
+[gnn_ppo] ta 30x15: 10 instances
+[gnn_ppo] ta 30x20: 10 instances
+[gnn_ppo] ta 50x15: 10 instances
+[gnn_ppo] ta 50x20: 10 instances
+[gnn_ppo] ta 100x20: 10 instances
+[gnn_ppo] OR-Lib classic: 81 instances
+[gnn_ppo] wrote results/eval/gnn_ppo.csv

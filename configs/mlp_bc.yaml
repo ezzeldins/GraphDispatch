@@ -1,0 +1,14 @@
+# Same as gnn_bc but without message passing (all edges removed): warm start for mlp_bc_ppo.
+name: mlp_bc
+label: MLP-BC (imitation only)
+algo: bc
+val_set: data/val_10x10.npz
+policy:
+  hidden: 32
+  layers: 3
+  relations: []
+bc:
+  expert_set: data/expert_10x10.npz   # 400 instances x 100 states = 40k labelled states
+  epochs: 8
+  batch_size: 256
+  lr: 1.0e-3

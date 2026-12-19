@@ -1,0 +1,13 @@
+[gnn_bc_ppo_gae] 10x10: 100 instances
+[gnn_bc_ppo_gae] 15x15: 50 instances
+[gnn_bc_ppo_gae] 20x20: 50 instances
+[gnn_bc_ppo_gae] ta 15x15: 10 instances
+[gnn_bc_ppo_gae] ta 20x15: 10 instances
+[gnn_bc_ppo_gae] ta 20x20: 10 instances
+[gnn_bc_ppo_gae] ta 30x15: 10 instances
+[gnn_bc_ppo_gae] ta 30x20: 10 instances
+[gnn_bc_ppo_gae] ta 50x15: 10 instances
+[gnn_bc_ppo_gae] ta 50x20: 10 instances
+[gnn_bc_ppo_gae] ta 100x20: 10 instances
+[gnn_bc_ppo_gae] OR-Lib classic: 81 instances
+[gnn_bc_ppo_gae] wrote results/eval/gnn_bc_ppo_gae.csv

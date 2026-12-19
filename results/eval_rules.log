@@ -1,0 +1,13 @@
+[rules] 10x10: 100 instances
+[rules] 15x15: 50 instances
+[rules] 20x20: 50 instances
+[rules] ta 15x15: 10 instances
+[rules] ta 20x15: 10 instances
+[rules] ta 20x20: 10 instances
+[rules] ta 30x15: 10 instances
+[rules] ta 30x20: 10 instances
+[rules] ta 50x15: 10 instances
+[rules] ta 50x20: 10 instances
+[rules] ta 100x20: 10 instances
+[rules] OR-Lib classic: 81 instances
+[rules] wrote results/eval/rules.csv

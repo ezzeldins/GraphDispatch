@@ -1,0 +1,10 @@
+merged 19650 rows from 9 shards
+delta=0.0: done
+delta=0.1: done
+delta=0.2: done
+delta=0.3: done
+wrote robust_noise.csv and robust_downtime.csv
+figures written to figures
+wrote /Users/ezzeldin/Documents/gnnRL/report/GraphDispatch_Report.docx
+wrote /Users/ezzeldin/Documents/gnnRL/report/GraphDispatch_Slides.pptx
+pipeline finished Sat Dec 19 21:19:38 EET 2026

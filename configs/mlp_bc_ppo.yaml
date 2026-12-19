@@ -1,0 +1,25 @@
+# RL baseline without a learned graph encoder: identical pipeline and parameter count, all edges removed.
+name: mlp_bc_ppo
+label: MLP-BC+PPO (no message passing)
+algo: ppo
+val_set: data/val_10x10.npz
+policy:
+  hidden: 32
+  layers: 3
+  relations: []
+ppo:
+  n_jobs: 10
+  n_machines: 10
+  iterations: 40
+  envs: 32            # 4 random instances x 8 sampled schedules per iteration
+  advantage: group
+  group_size: 8
+  epochs: 2
+  minibatches: 4
+  lr: 3.0e-4
+  lr_final_frac: 0.1
+  clip: 0.2
+  entropy_coef: 0.01
+  max_grad_norm: 0.5
+  eval_every: 5
+  init_checkpoint: checkpoints/mlp_bc/seed{seed}/best.pt

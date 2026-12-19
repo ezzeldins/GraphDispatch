@@ -1,0 +1,14 @@
+# GNN-based non-RL baseline (and warm start for PPO): behaviour cloning of optimal CP-SAT schedules.
+name: gnn_bc
+label: GNN-BC (imitation only)
+algo: bc
+val_set: data/val_10x10.npz
+policy:
+  hidden: 32
+  layers: 3
+  relations: [job, machine]
+bc:
+  expert_set: data/expert_10x10.npz   # 400 instances x 100 states = 40k labelled states
+  epochs: 8
+  batch_size: 256
+  lr: 1.0e-3

@@ -1,0 +1,15 @@
+done  mlp_bc_ppo seed0 in 555s
+done  mlp_bc_ppo seed1 in 569s
+done  mlp_bc_ppo seed2 in 566s
+done  mlp_bc_ppo seed3 in 560s
+done  mlp_bc_ppo seed4 in 561s
+done  gnn_bc_ppo_gae seed0 in 1013s
+done  gnn_bc_ppo_gae seed1 in 1021s
+done  gnn_bc_ppo_gae seed2 in 1006s
+done  gnn_bc_ppo_gae seed3 in 1014s
+done  gnn_bc_ppo_gae seed4 in 1010s
+done  gnn_bc_ppo_jobonly seed0 in 644s
+done  gnn_bc_ppo_jobonly seed1 in 650s
+done  gnn_bc_ppo_jobonly seed2 in 646s
+done  gnn_bc_ppo_jobonly seed3 in 648s
+done  gnn_bc_ppo_jobonly seed4 in 646s

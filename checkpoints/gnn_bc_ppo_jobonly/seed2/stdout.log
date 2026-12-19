@@ -1,0 +1,1 @@
+{"experiment": "gnn_bc_ppo_jobonly", "seed": 2, "best_val_makespan": 915.4, "best_iter": 20, "train_seconds": 623.5867614590097}

@@ -346,7 +346,7 @@ if (JH) {
   const ctrlTxt = ctrl.length ? `. Control (same 40 iterations on 10x10): job-heavy ${ctrl.map((r) => f1(r.control_minus_before[0])).join(" / ")} pp` : "";
   const facts = [
     ["Setup", `40 more PPO iterations on 20x10 ... 50x10 (2-5 jobs per machine); no new expert data; ${minutes} per run on the CPU`],
-    ["Job-heavy Taillard", heavy.map((r) => `${r.suite}: ${f1(r.before[0])}% \u2192 ${f1(r.after[0])}% (rule ${f1(r.rule)}%)`).join("\n")],
+    ["Job-heavy Taillard", heavy.map((r) => `${r.suite}: ${f1(r.before[0])}% \u2192 ${f1(r.after[0])}% (rule ${f1(r.rule)}%${r.after_minus_rule[1] <= 0 && r.after_minus_rule[2] >= 0 ? ", n.s." : ""})`).join("\n")],
     ["Overall", `beats the best rule on ${wins("after")} of ${big.length} larger groups (before: ${wins("before")})${homeTxt}${ctrlTxt}`],
   ];
   facts.forEach(([k, v], i) => {
@@ -361,7 +361,9 @@ if (JH) {
       { x: 5.25, y: 4.94, w: 4.25, h: 0.2, fontSize: 9, color: C.accent4 });
   }
   const improvedHeavy = heavy.filter((r) => r.after_minus_before[2] < 0).length;
-  s.addNotes(`The 10x10 policy lost to the rules only where jobs outnumber machines by 2.5 or more, a regime it never saw. So we continued PPO, unchanged recipe, on job-heavy instances with 10 machines and 20 to 50 jobs; only the job/machine ratio changes. Fine-tuning significantly improves ${improvedHeavy} of the ${heavy.length} job-heavy groups${ctrl.length ? `, and it beats a control that spent the same 40 iterations on 10x10 on ${heavy.filter((r) => r.control && r.after_minus_control[2] < 0).length} of them, so it is the training shapes, not just longer training` : ""}. The policy now beats the best rule on ${wins("after")} of ${big.length} larger groups, up from ${wins("before")}. No expert is needed at the new sizes: the group advantage only compares the policy's own samples. We also tried the Apple GPU through Metal: for this 32-wide network it is slower than the CPU at every size${dev ? ` (at most ${f2(Math.max(...dev.mps))} against at least ${f2(Math.min(...dev.cpu))} million nodes per second in a training update)` : ""}, because the work is gathers and normalisation, not big matrix products.`);
+  const beatsCtrl = heavy.filter((r) => r.control && r.after_minus_control[2] < 0).length;
+  const ofAll = (k, n) => (k === n ? `all ${n}` : `${k} of the ${n}`);
+  s.addNotes(`The 10x10 policy lost to the rules only where jobs outnumber machines by 2.5 or more, a regime it never saw. So we continued PPO, unchanged recipe, on job-heavy instances with 10 machines and 20 to 50 jobs; only the job/machine ratio changes. Fine-tuning significantly improves ${ofAll(improvedHeavy, heavy.length)} job-heavy groups${ctrl.length ? `. A control that spent the same 40 iterations on 10x10 helps a little too, by ${ctrl.map((r) => f1(-r.control_minus_before[0])).join(", ")} points, but the job-heavy fine-tune beats it on ${ofAll(beatsCtrl, ctrl.length)} groups, so most of the gain comes from the training shapes, not from longer training` : ""}. The price: square instances get slightly worse${home ? ` (10x10 ${home.after_minus_before[0] >= 0 ? "+" : ""}${f2(home.after_minus_before[0])} points)` : ""}, so mixed-shape training is the next step. The policy now beats the best rule on ${wins("after")} of ${big.length} larger groups, up from ${wins("before")}. No expert is needed at the new sizes: the group advantage only compares the policy's own samples. We also tried the Apple GPU through Metal: for this 32-wide network it is slower than the CPU at every size${dev ? ` (at most ${f2(Math.max(...dev.mps))} against at least ${f2(Math.min(...dev.cpu))} million nodes per second in a training update)` : ""}, because the work is gathers and normalisation, not big matrix products.`);
 }
 
 // 11 -------------------------------------------------------- conclusion
@@ -371,11 +373,13 @@ if (JH) {
     ["Conclusion", C.accent1, [
       `GNN-BC+PPO: ${f1(gap(OURS))}% vs ${f1(gap(bestRule()))}% for the best rule on unseen 10x10`,
       better(SCRATCH) ? `imitation warm start makes RL practical on a laptop (from scratch: ${f1(gap(SCRATCH))}%)` : "imitation warm start + group-relative PPO train in minutes",
-      winsOver(MLP) > larger().length / 2 ? `the graph pays off at scale: beats the no-message-passing net on ${winsOver(MLP)} of ${larger().length} larger groups` : "every claim backed by 5 seeds, paired CIs and controlled ablations"]],
+      winsOver(MLP) > larger().length / 2 ? `the graph pays off at scale: beats the no-message-passing net on ${winsOver(MLP)} of ${larger().length} larger groups` : "every claim backed by 5 seeds, paired CIs and controlled ablations",
+      ...(JH ? [`job-heavy fine-tune: ahead of the best rule on ${JH.rows.filter((r) => r.suite !== "10x10" && r.after[0] < r.rule).length} of ${JH.rows.filter((r) => r.suite !== "10x10").length} larger groups`] : [])]],
     ["Limitations", C.accent5, [
       "static JSSP training; disruptions tested, not trained",
       worse(MLP) ? `no message passing is better at 10x10 (${f1(gap(MLP))}% vs ${f1(gap(OURS))}%)` : better(MLP) ? "message passing gain over strong features is modest" : "no significant message-passing gain at 10x10",
-      "random (Taillard) distribution; makespan only; shared-machine timings"]],
+      "random (Taillard) distribution; makespan only; shared-machine timings",
+      ...(JH && JH.rows.some((r) => r.after_minus_before[1] > 0) ? [`the job-heavy policy is ${f2(Math.min(...JH.rows.filter((r) => r.after_minus_before[1] > 0).map((r) => r.after_minus_before[0])))}-${f2(Math.max(...JH.rows.filter((r) => r.after_minus_before[1] > 0).map((r) => r.after_minus_before[0])))} pp worse on square instances`] : [])]],
     ["Future work", C.accent2, [
       "self-improvement / DAgger with CP-SAT as online expert",
       "train with breakdowns and arrivals; downtime as features",

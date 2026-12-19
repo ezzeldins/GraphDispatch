@@ -1,0 +1,68 @@
+{
+  "experiment": "gnn_bc_ppo_jobheavy",
+  "label": "GNN-BC+PPO + job-heavy fine-tune",
+  "algo": "ppo",
+  "seed": 4,
+  "config_file": "configs/gnn_bc_ppo_jobheavy.yaml",
+  "policy": {
+    "hidden": 32,
+    "layers": 3,
+    "relations": [
+      "job",
+      "machine"
+    ]
+  },
+  "algo_config": {
+    "n_jobs": 10,
+    "n_machines": 10,
+    "iterations": 40,
+    "envs": 32,
+    "advantage": "group",
+    "group_size": 8,
+    "epochs": 2,
+    "minibatches": 4,
+    "lr": 0.0003,
+    "lr_final_frac": 0.1,
+    "gamma": 1.0,
+    "gae_lambda": 0.95,
+    "clip": 0.2,
+    "value_coef": 0.5,
+    "entropy_coef": 0.01,
+    "max_grad_norm": 0.5,
+    "eval_every": 5,
+    "init_checkpoint": "checkpoints/gnn_bc_ppo/seed{seed}/best.pt",
+    "sizes": [
+      [
+        20,
+        10
+      ],
+      [
+        30,
+        10
+      ],
+      [
+        40,
+        10
+      ],
+      [
+        50,
+        10
+      ]
+    ],
+    "select_metric": "gap",
+    "max_chunk_nodes": 250000
+  },
+  "best_val_makespan": 2179.109375,
+  "best_val_gap": 9.494837629520017,
+  "best_iter": 30,
+  "select_metric": "gap",
+  "train_seconds": 2213.9708269580733,
+  "env": {
+    "python": "3.12.16",
+    "torch": "2.16.0",
+    "numpy": "2.5.5",
+    "machine": "arm64",
+    "platform": "macOS-26.5-arm64-arm-64bit",
+    "threads": 1
+  }
+}

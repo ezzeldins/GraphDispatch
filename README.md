@@ -28,6 +28,38 @@ Optimality gap in % (mean ± std over 5 seeds, greedy decoding unless noted). Al
   accurately (49% vs 41%) but rolls out worse, which points to covariate shift.
 * **But the graph pays off at scale:** the GNN beats the no-message-passing network on 10 of 11 larger test groups,
   and it beats the best rule on 8 of 11. The rules still win on the job-heavy Taillard 50x15, 50x20 and 100x20.
+* **Extension, job-heavy fine-tuning:** 40 more PPO iterations on job-heavy instances (20x10 … 50x10) fix those
+  three groups and put the policy ahead of the best rule on all 11 larger groups (on ta 100x20 within noise). A
+  control with the same extra training on 10x10 shows that most of the gain comes from the training shapes. The
+  price is 0.6–1.7 pp on square instances ([details below](#extension-job-heavy-fine-tuning)).
+
+### Extension: job-heavy fine-tuning
+
+The 10x10 policy lost to the rules only where jobs outnumber machines 2.5 to 5 times. Starting from each seed's
+proposed checkpoint, PPO continued with the unchanged recipe for 40 iterations on random 20x10, 30x10, 40x10 and
+50x10 instances in rotation. The machine count stays at 10, so the job/machine ratio is the only variable.
+Checkpoints are selected on 64 job-heavy validation instances. The **control** spends the same 40 iterations on
+10x10, with the same selection. No expert data is needed. Each run took about 37 min, with 5 seeds and the control
+in parallel on the M3.
+
+| Group (jobs/machine) | Ours (10x10) | + job-heavy fine-tune | Control: +40 iter. 10x10 | Best rule |
+|---|---|---|---|---|
+| 10x10 (1.0) | 12.51 ± 0.53 | 13.38 ± 0.75 | **12.29 ± 0.57** | 17.85 (FDD/MWKR) |
+| 20x20 (1.0) | **8.49 ± 1.47** | 9.13 ± 1.64 | 8.62 ± 0.75 | 12.85 (FDD/MWKR) |
+| ta 30x15 (2.0) | 27.50 ± 1.97 | **22.60 ± 0.81** | 26.29 ± 3.68 | 28.30 (FDD/MWKR) |
+| ta 50x15 (3.3) | 24.81 ± 0.88 | **16.71 ± 2.27** | 21.93 ± 2.31 | 20.68 (FIFO) |
+| ta 50x20 (2.5) | 28.26 ± 1.11 | **18.53 ± 1.96** | 23.62 ± 3.01 | 23.34 (FDD/MWKR) |
+| ta 100x20 (5.0) | 19.99 ± 1.52 | **11.96 ± 3.56** | 18.01 ± 1.98 | 12.62 (MOR) |
+
+* On the three job-heavy groups the fine-tune improves by 8.0–9.7 pp, and the paired CIs exclude zero. It beats the
+  best rule there significantly on 50x15 and 50x20; on 100x20 the 0.66 pp lead is within noise.
+* The control also helps on those groups (2.0–4.6 pp), but the job-heavy fine-tune beats it on all three by
+  5.1–6.1 pp. So most of the gain comes from the training shapes, not from training longer.
+* Specialisation cost: 0.64–1.65 pp worse on 10x10, 15x15, 20x20 and ta 20x20, where the control loses nothing
+  significant. Mixed-shape training from the start is the obvious next step.
+* Reproduce: `bash scripts/run_jobheavy.sh` (needs the main study's `gnn_bc_ppo` checkpoints and
+  `python scripts/make_datasets.py --only val_20x10 val_30x10 val_40x10 val_50x10`). The full table, with paired
+  CIs, is at the end of [`results/tables.md`](results/tables.md); see also report Section 6.7.
 
 Full tables: [`results/tables.md`](results/tables.md); figures: [`figures/`](figures). Both are produced by
 `scripts/make_figures.py`. The report (`report/GraphDispatch_Report.docx`) and slides
@@ -40,8 +72,8 @@ Full tables: [`results/tables.md`](results/tables.md); figures: [`figures/`](fig
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-python -m pytest -q                        # 26 tests: env correctness, baselines, model, PPO smoke
-bash scripts/run_all.sh                    # reproduce everything (about 3 h on an idle 8-core M3; JOBS=6)
+python -m pytest -q                        # 29 tests: env correctness, baselines, model, PPO
+bash scripts/run_all.sh                    # reproduce everything (about 4 h on an idle 8-core M3; JOBS=6)
 ```
 
 **Principal experiment only (about 25 min):** the proposed method, seed 0, on the 10x10 test set against the rules.
@@ -106,6 +138,8 @@ must finish before phase B (`*_bc_ppo*`). `run_all.sh` handles the order.
 | `gnn_bc_ppo_jobonly` / `gnn_bc_jobonly` | Ablation: no machine (disjunctive) arcs |
 | `gnn_bc_ppo_gae` | Ablation: learned critic + GAE instead of the group baseline |
 | `gnn_ppo` | Ablation: no imitation warm start (PPO from scratch, same PPO budget) |
+| `gnn_bc_ppo_jobheavy` | Extension: the proposed policy fine-tuned on job-heavy shapes (20x10 … 50x10) |
+| `gnn_bc_ppo_more10x10` | Control for the extension: the same extra PPO budget on 10x10 |
 | rules | SPT, MWKR, MOR, FIFO, FDD/MWKR, Random, run in the **same** environment |
 | CP-SAT | Exact reference (OR-Tools); proven optimal on all 10x10 sets |
 
@@ -134,8 +168,10 @@ The checkpoint is selected on validation only. Generalisation: trained on 10x10 
 * Every run writes `summary.json` with its config, seed, best validation score, wall-clock and software
   versions. Training logs are in `checkpoints/*/seed*/train_log.csv`; checkpoints are `best.pt` / `last.pt`.
 * Environment used: macOS (Apple M3, 8 cores, 24 GB), Python 3.12, PyTorch 2.16 (CPU), OR-Tools 9.15.
-  Training uses one CPU thread per run (`--threads 1`); MPS was benchmarked and was *slower* for these
-  small graphs.
+  Training uses one CPU thread per run (`--threads 1`). The Apple GPU (MPS) was benchmarked with
+  `scripts/bench_device.py` (results in `results/bench_device.txt`). It is slower than the CPU at every size
+  from 10x10 to 50x20: 0.86–0.93 vs 1.17–1.22 M nodes/s in a PPO update. The 32-wide network is dominated by
+  gathers and LayerNorm, not by matrix products.
 * Runtimes in the report are wall-clock **on a machine shared with other workloads**. Relative
   comparisons are fair because all methods ran under the same conditions, but absolute times are pessimistic.
 
@@ -146,7 +182,8 @@ graphdispatch/   instance.py  env.py  rules.py  cpsat.py  schedule.py  model.py
                  ppo.py  imitation.py  evaluation.py  benchmarks.py  config.py
 scripts/         download_benchmarks.py  make_datasets.py  train.py  run_experiments.py
                  evaluate.py  summarize.py  robustness.py  make_figures.py
-                 run_all.sh (full pipeline)  finish_pipeline.sh (merge + figures + documents after training)
+                 run_all.sh (full pipeline)  run_jobheavy.sh (extension + control)
+                 finish_pipeline.sh (merge + figures + documents after training)  bench_device.py (CPU vs MPS)
 configs/         one YAML per method variant
 tests/           pytest suite
 report/          report/slides builders (Node: docx, pptxgenjs) and outputs

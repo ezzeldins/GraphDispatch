@@ -49,6 +49,18 @@ ta 50x15,GNN-BC+PPO w/ critic+GAE,greedy,5,28.822,3.190,7.56726
 ta 50x20,GNN-BC+PPO w/ critic+GAE,greedy,5,32.640,3.330,5.17889
 ta 100x20,GNN-BC+PPO w/ critic+GAE,greedy,5,25.121,2.386,7.21272
 OR-Lib classic,GNN-BC+PPO w/ critic+GAE,greedy,5,20.102,1.752,0.06428
+10x10,GNN-BC+PPO + job-heavy fine-tune,greedy,5,13.385,0.746,0.01376
+15x15,GNN-BC+PPO + job-heavy fine-tune,greedy,5,15.120,1.173,0.07003
+20x20,GNN-BC+PPO + job-heavy fine-tune,greedy,5,9.130,1.640,0.28365
+ta 15x15,GNN-BC+PPO + job-heavy fine-tune,greedy,5,18.953,1.937,0.08357
+ta 20x15,GNN-BC+PPO + job-heavy fine-tune,greedy,5,20.993,1.015,0.13475
+ta 20x20,GNN-BC+PPO + job-heavy fine-tune,greedy,5,21.158,1.557,0.23546
+ta 30x15,GNN-BC+PPO + job-heavy fine-tune,greedy,5,22.599,0.814,0.31475
+ta 30x20,GNN-BC+PPO + job-heavy fine-tune,greedy,5,25.089,1.616,0.57773
+ta 50x15,GNN-BC+PPO + job-heavy fine-tune,greedy,5,16.711,2.266,0.93634
+ta 50x20,GNN-BC+PPO + job-heavy fine-tune,greedy,5,18.534,1.958,1.74758
+ta 100x20,GNN-BC+PPO + job-heavy fine-tune,greedy,5,11.959,3.555,7.00806
+OR-Lib classic,GNN-BC+PPO + job-heavy fine-tune,greedy,5,17.755,1.322,0.09303
 10x10,GNN-BC+PPO w/o machine arcs,greedy,5,11.701,0.702,0.08941
 15x15,GNN-BC+PPO w/o machine arcs,greedy,5,14.387,0.624,0.44434
 20x20,GNN-BC+PPO w/o machine arcs,greedy,5,10.549,0.514,1.08695
@@ -61,6 +73,18 @@ ta 50x15,GNN-BC+PPO w/o machine arcs,greedy,5,26.356,1.817,4.68015
 ta 50x20,GNN-BC+PPO w/o machine arcs,greedy,5,29.416,3.135,5.41473
 ta 100x20,GNN-BC+PPO w/o machine arcs,greedy,5,20.707,3.252,4.90558
 OR-Lib classic,GNN-BC+PPO w/o machine arcs,greedy,5,18.496,0.154,0.07800
+10x10,GNN-BC+PPO + 40 more 10x10 iterations (control),greedy,5,12.287,0.572,0.02980
+15x15,GNN-BC+PPO + 40 more 10x10 iterations (control),greedy,5,13.935,0.278,0.14766
+20x20,GNN-BC+PPO + 40 more 10x10 iterations (control),greedy,5,8.615,0.747,0.47296
+ta 15x15,GNN-BC+PPO + 40 more 10x10 iterations (control),greedy,5,18.196,0.545,0.15155
+ta 20x15,GNN-BC+PPO + 40 more 10x10 iterations (control),greedy,5,20.222,1.259,0.26145
+ta 20x20,GNN-BC+PPO + 40 more 10x10 iterations (control),greedy,5,20.384,1.033,0.45761
+ta 30x15,GNN-BC+PPO + 40 more 10x10 iterations (control),greedy,5,26.288,3.684,0.58298
+ta 30x20,GNN-BC+PPO + 40 more 10x10 iterations (control),greedy,5,27.161,3.196,1.00779
+ta 50x15,GNN-BC+PPO + 40 more 10x10 iterations (control),greedy,5,21.928,2.312,1.51786
+ta 50x20,GNN-BC+PPO + 40 more 10x10 iterations (control),greedy,5,23.616,3.007,2.88860
+ta 100x20,GNN-BC+PPO + 40 more 10x10 iterations (control),greedy,5,18.006,1.982,11.14880
+OR-Lib classic,GNN-BC+PPO + 40 more 10x10 iterations (control),greedy,5,17.214,1.188,0.19447
 10x10,GNN-PPO from scratch,greedy,5,20.363,2.676,0.13760
 15x15,GNN-PPO from scratch,greedy,5,23.302,2.343,0.63118
 20x20,GNN-PPO from scratch,greedy,5,15.922,2.329,2.05465

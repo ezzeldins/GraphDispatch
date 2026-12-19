@@ -1,0 +1,51 @@
+{
+  "experiment": "gnn_bc_ppo_more10x10",
+  "label": "GNN-BC+PPO + 40 more 10x10 iterations (control)",
+  "algo": "ppo",
+  "seed": 1,
+  "config_file": "configs/gnn_bc_ppo_more10x10.yaml",
+  "policy": {
+    "hidden": 32,
+    "layers": 3,
+    "relations": [
+      "job",
+      "machine"
+    ]
+  },
+  "algo_config": {
+    "n_jobs": 10,
+    "n_machines": 10,
+    "iterations": 40,
+    "envs": 32,
+    "advantage": "group",
+    "group_size": 8,
+    "epochs": 2,
+    "minibatches": 4,
+    "lr": 0.0003,
+    "lr_final_frac": 0.1,
+    "gamma": 1.0,
+    "gae_lambda": 0.95,
+    "clip": 0.2,
+    "value_coef": 0.5,
+    "entropy_coef": 0.01,
+    "max_grad_norm": 0.5,
+    "eval_every": 5,
+    "init_checkpoint": "checkpoints/gnn_bc_ppo/seed{seed}/best.pt",
+    "sizes": null,
+    "select_metric": "gap",
+    "max_chunk_nodes": 250000
+  },
+  "best_val_makespan": 2306.890625,
+  "best_val_gap": 16.105760565740674,
+  "best_iter": 5,
+  "select_metric": "gap",
+  "train_seconds": 412.7635112920543,
+  "env": {
+    "python": "3.12.16",
+    "torch": "2.16.0",
+    "numpy": "2.5.5",
+    "machine": "arm64",
+    "platform": "macOS-26.5-arm64-arm-64bit",
+    "threads": 1
+  }
+}

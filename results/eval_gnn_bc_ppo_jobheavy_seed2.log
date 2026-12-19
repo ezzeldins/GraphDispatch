@@ -1,0 +1,13 @@
+[gnn_bc_ppo_jobheavy_seed2] 10x10: 100 instances
+[gnn_bc_ppo_jobheavy_seed2] 15x15: 50 instances
+[gnn_bc_ppo_jobheavy_seed2] 20x20: 50 instances
+[gnn_bc_ppo_jobheavy_seed2] ta 15x15: 10 instances
+[gnn_bc_ppo_jobheavy_seed2] ta 20x15: 10 instances
+[gnn_bc_ppo_jobheavy_seed2] ta 20x20: 10 instances
+[gnn_bc_ppo_jobheavy_seed2] ta 30x15: 10 instances
+[gnn_bc_ppo_jobheavy_seed2] ta 30x20: 10 instances
+[gnn_bc_ppo_jobheavy_seed2] ta 50x15: 10 instances
+[gnn_bc_ppo_jobheavy_seed2] ta 50x20: 10 instances
+[gnn_bc_ppo_jobheavy_seed2] ta 100x20: 10 instances
+[gnn_bc_ppo_jobheavy_seed2] OR-Lib classic: 81 instances
+[gnn_bc_ppo_jobheavy_seed2] wrote results/eval/gnn_bc_ppo_jobheavy_seed2.csv

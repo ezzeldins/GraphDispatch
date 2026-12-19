@@ -18,6 +18,11 @@ the same source the report and the slides use.
 | **No message passing (MLP-BC+PPO) 10.96 %** | ours is **worse** by 1.55 pp, CI [1.01, 2.07] |
 | GNN vs MLP on larger groups | GNN better on **10 of 11** (e.g. 20x20: 8.49 vs 11.44; ta 30x20: 27.6 vs 34.9) |
 | Ours vs best rule on larger groups | better on 8 of 11; worse on ta 50x15, 50x20, 100x20 (+4.1, +4.9, +7.4 pp) |
+| **Extension:** job-heavy fine-tune (40 iter. on 20x10…50x10) | ta 50x15 24.81 → 16.71 %, 50x20 28.26 → 18.53 %, 100x20 19.99 → 11.96 %; ahead of the best rule on **11 of 11** larger groups (100x20 within noise) |
+| Control: same 40 iterations on 10x10 | job-heavy groups only −2.0 to −4.6 pp; the job-heavy fine-tune beats it by 5.1–6.1 pp on all three |
+| Cost of specialising | +0.64 to +1.65 pp on square groups (10x10 +0.88); the control loses nothing significant |
+| Job-heavy validation gap | 17.02 % → 9.44 % (control 13.53 %); 37 min per run, no expert data |
+| Apple GPU (MPS) vs CPU | 0.86–0.93 vs 1.17–1.22 M nodes/s per PPO update, at every size: the CPU wins |
 | Imitation accuracy GNN vs MLP | 49.4 % vs 41.3 % (but the GNN rolls out worse: covariate shift) |
 | ±30 % duration error | ours +3.55 pp, FDD/MWKR +2.08 pp, CP-SAT plan +6.71 pp (still best at 6.71 %) |
 | Unseen machine downtime | ours 12.12 %, FDD/MWKR 16.90 %, MLP 10.92 % |
@@ -83,9 +88,26 @@ On 2 of 5 seeds, fine-tuning never beat the warm start on validation, so those s
 The group baseline needs no extra network and is informative from the first iteration.
 
 **Why do the rules win on Taillard 50x15, 50x20 and 100x20?**
-These instances have 2.5-5 times more jobs than machines, far from the 10x10 training distribution. There, rules
-based on remaining work are near-optimal: the 100x20 gaps are about 13%, measured against a lower bound. Training on
-larger, job-heavy instances is the fix.
+These instances have 2.5-5 times more jobs than machines, far from the 10x10 training distribution. We tested that
+explanation directly (report Section 6.7). Continuing PPO for 40 iterations on job-heavy 10-machine instances
+(20x10 to 50x10) improves all three groups by 8-10 pp. The policy then beats the best rule on all 11 larger groups:
+significantly on 50x15 and 50x20, and within noise on 100x20.
+
+**Isn't that just "more training"?**
+No, and we checked. A control spends the same 40 iterations on 10x10, from the same checkpoints and with the same
+checkpoint selection. It helps the job-heavy groups by only 2.0-4.6 pp, and the job-heavy fine-tune beats it on all
+three by 5.1-6.1 pp (paired CIs exclude zero). So most of the gain comes from the training shapes.
+
+**What does the job-heavy fine-tune cost?**
+Specialisation: it is 0.64-1.65 pp worse on the square groups (10x10, 15x15, 20x20, ta 20x20), where the control
+loses nothing significant. Training on a mixture of shapes from the start is the next step. It also generalises
+across machine counts: training had 10 machines, while the test groups have 15-20 machines and up to 100 jobs.
+
+**Why keep 10 machines in the extension? Why not train on 50x20 directly?**
+Cost grows with the square of the instance size, because an episode has N steps and each re-encodes N nodes. A
+50x20 iteration costs about 4 times a 50x10 one, roughly 1-1.5 h per seed, so 5 seeds would take several hours on
+the laptop. Keeping m = 10 also isolates one variable, the job/machine ratio. Memory is bounded by gradient accumulation over chunks of at most 250k nodes, and a unit test checks that
+this gives the same update.
 
 **Why PPO and not DQN?**
 The action set is variable-size and masked (only unfinished jobs), and the same network must handle any n. A
@@ -107,10 +129,19 @@ We profiled it. The environment costs about 0.3 ms per batched step, while the n
 Rewriting the environment would speed things up by less than 3% and add a cross-language interface. The network
 dominates, and it is already O(N) with hidden size 32.
 
+**Did you use the Apple GPU (Metal / MPS)?**
+Yes, we measured it (`scripts/bench_device.py`, results in `results/bench_device.txt`). On the idle M3, a PPO
+update ran at 0.86-0.93 million graph nodes per second on MPS against 1.17-1.22 million on 8 CPU threads, at
+every size from 10x10 to 50x20. Bigger batches made MPS relatively worse (0.65 million at 1 million nodes per
+batch). The reason is the model's shape: with hidden size 32 the matrix products are tiny, and the work is
+gathers, padding and LayerNorm, where each GPU kernel launch costs a fixed overhead. Rollouts are worse still,
+because the environment is NumPy, so every step would copy the graph to the GPU and the action back. A GPU
+pays off for wide layers (hidden 256+) or attention over many nodes, not for this network.
+
 **Why are the timings "pessimistic"?**
 The laptop was shared with another long-running job during the experiments. All methods ran under the same
 conditions, so the comparisons are fair, but the absolute times are upper bounds.
 
 **What would you do with more time?**
 Edges between unscheduled operations that compete for a machine, DAgger or self-labelling, training with
-breakdowns, and larger training sizes, which is where message passing should matter.
+breakdowns, and mixed-shape training from the start, so one policy is good on both square and job-heavy instances.

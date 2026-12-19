@@ -1,0 +1,1 @@
+{"experiment": "gnn_bc_ppo_more10x10", "seed": 3, "best_val_makespan": 2295.515625, "best_val_gap": 15.364458800602723, "best_iter": 15, "select_metric": "gap", "train_seconds": 362.9039590420434}

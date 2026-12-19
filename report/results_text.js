@@ -275,7 +275,7 @@ function R_failure(data) {
   const worst = suites.sort((a, b) => margin(b) - margin(a))[0];
   if (worst) {
     const r = jh(data) && jh(data).J.rows.find((x) => x.suite === worst);
-    parts.push(`Relative to the best rule, the policy trained on 10x10 is weakest on ${worst} (${f2(margin(worst))} pp)${r ? `; after job-heavy fine-tuning the margin is ${f2(r.after[0] - r.rule)} pp (Section 6.7)` : ""}.`);
+    parts.push(`Relative to the best rule, the policy trained on 10x10 is weakest on ${worst} (${f2(margin(worst))} pp)${r ? `; after job-heavy fine-tuning it is ${r.after[0] < r.rule ? `ahead by ${f2(r.rule - r.after[0])}` : `behind by ${f2(r.after[0] - r.rule)}`} pp${r.after_minus_rule[1] <= 0 && r.after_minus_rule[2] >= 0 ? ", not a significant difference" : ""} (Section 6.7)` : ""}.`);
   }
   parts.push("In pilot runs, PPO from scratch with a critic and very small learning rates learned too slowly to be useful within the laptop budget (Appendix A).");
   return parts.join(" ");
@@ -323,6 +323,7 @@ function appendixTables(data) {
   out.push(caption("Table A2. Training runs (wall-clock on the shared machine; best step = BC epoch or PPO iteration of the selected checkpoint)."));
   const s = jh(data);
   if (s) {
+    out.push(R_jobheavyDetails(s));
     const jrows = [["Group", "Jobs / machine", "Before (%)", "After (%)", "After - before (pp, 95% CI)", "Best rule (%)", "After - rule (pp, 95% CI)"]];
     for (const r of s.J.rows) {
       jrows.push([r.suite, r.ratio === null ? "mixed" : r.ratio.toFixed(2), `${f2(r.before[0])} +- ${f2(r.before[1])}`,
@@ -367,12 +368,6 @@ function jh(data) {
   };
 }
 
-function R_jobheavyControl(s) {
-  if (!s.heavyCtrl.length) return "";
-  const changes = s.heavyCtrl.map((r) => `${r.suite} ${f2(r.control_minus_before[0])} pp`).join(", ");
-  const all = s.heavyBeatsCtrl.length === s.heavyCtrl.length;
-  return ` A control spends the same 40 PPO iterations on 10x10 instances instead (same initial checkpoints, same job-heavy checkpoint selection). It changes the job-heavy groups by ${changes} relative to the unchanged policy, and the job-heavy fine-tune is significantly better than the control on ${s.heavyBeatsCtrl.length} of the ${s.heavyCtrl.length} groups, so ${all ? "the gain comes from what the policy trains on, not from training longer" : "part of the gain may come from training longer rather than from the job-heavy shapes"}.`;
-}
 
 function jhCount(before, after, total) {
   if (after === before) return `leaves the number of larger groups on which the policy beats the best rule unchanged at ${after} of ${total}`;
@@ -380,16 +375,26 @@ function jhCount(before, after, total) {
 }
 
 function jhMinutes(J) {
-  return J.training ? `${f1(J.training.minutes_mean)} +- ${f1(J.training.minutes_std)} min` : "about half an hour";
+  return J.training ? `about ${Math.round(J.training.minutes_mean)} min` : "about half an hour";
+}
+
+// Groups the fine-tune made significantly worse, e.g. " at a cost of 0.64-1.65 pp on 4 groups (10x10, ...)".
+function jhCostRange(s) {
+  const d = s.hurt.map((r) => r.after_minus_before[0]);
+  return `${f2(Math.min(...d))}-${f2(Math.max(...d))} pp`;
+}
+function jhCost(s) {
+  if (!s.hurt.length) return "";
+  return ` at a cost of ${jhCostRange(s)} on ${s.hurt.length} ${s.hurt.every((r) => r.ratio === 1) ? "square " : ""}group${s.hurt.length > 1 ? "s" : ""} (${joinAnd(s.hurt.map((r) => r.suite))})`;
 }
 
 function R_jobheavyAbstract(data) {
   const s = jh(data);
   if (!s) return "";
   const gain = s.heavyImproved.length
-    ? `significantly improves ${s.heavyImproved.length} of the ${s.heavy.length} job-heavy Taillard groups`
+    ? `significantly improves ${allOf(s.heavyImproved.length, s.heavy.length)} job-heavy Taillard groups`
     : `does not significantly improve the ${s.heavy.length} job-heavy Taillard groups`;
-  return ` A follow-up PPO fine-tune on job-heavy instances (${jhMinutes(s.J)} per run) ${gain} and ${jhCount(s.winsBefore.length, s.winsAfter.length, s.larger.length)}.`;
+  return ` A follow-up PPO fine-tune on job-heavy instances (${jhMinutes(s.J)} per run) ${gain} and ${jhCount(s.winsBefore.length, s.winsAfter.length, s.larger.length)},${jhCost(s)}.`;
 }
 
 function R_jobheavyConclusion(data) {
@@ -397,33 +402,52 @@ function R_jobheavyConclusion(data) {
   if (!s) return "";
   const closed = s.heavy.length && s.heavyWins.length === s.heavy.length;
   return `Its weakness on job-heavy instances ${s.heavyImproved.length === s.heavy.length && s.heavy.length
-    ? `is largely a training-distribution effect: continuing PPO on job-heavy 10-machine instances, with no new expert data, significantly improves every job-heavy Taillard group${closed ? " and puts the policy ahead of the best rule on all of them" : `, although the rules stay ahead on ${joinAnd(s.heavy.filter((r) => r.after[0] >= r.rule).map((r) => r.suite))}`}`
+    ? `is largely a training-distribution effect: continuing PPO on job-heavy 10-machine instances, with no new expert data, significantly improves every job-heavy Taillard group${closed ? ` and puts the policy ahead of the best rule on all of them${s.heavySigWins.length < s.heavy.length ? ` (significantly on ${s.heavySigWins.length})` : ""}` : `, although the rules stay ahead on ${joinAnd(s.heavy.filter((r) => r.after[0] >= r.rule).map((r) => r.suite))}`}${s.hurt.length ? `; the specialised policy loses accuracy on square instances, so mixed-shape training is the next step` : ""}`
     : s.heavyImproved.length ? `is only partly a training-distribution effect: job-heavy fine-tuning significantly improves ${joinAnd(s.heavyImproved.map((r) => r.suite))} but not the other job-heavy groups`
     : "is not explained by the training distribution alone: job-heavy fine-tuning did not significantly improve those groups"}. `;
 }
+
+const allOf = (k, n) => (k === n ? `all ${n}` : `${k} of ${n}`);
 
 function R_jobheavySection(data) {
   const s = jh(data);
   if (!s) return [];
   const { J } = s;
-  const t = J.training;
   const out = [H2("6.7 Extension: fine-tuning on job-heavy instances")];
-  out.push(P(`Section 6.4 locates the policy's weakness in groups where jobs outnumber machines by 2.5 or more, a ratio it never saw in training. We tested the direct remedy at laptop cost. Each seed's proposed policy was fine-tuned further with the unchanged PPO recipe (40 iterations of 4 instances x 8 samples, same learning-rate schedule) on random **job-heavy** instances of 20x10, 30x10, 40x10 and 50x10, one shape per iteration in rotation. The machine count stays at 10, so the job/machine ratio (2 to 5) is the only variable. Checkpoints are selected by the mean gap on ${J.val_instances} job-heavy validation instances (16 per shape, CP-SAT references with a 5 s limit, ${J.val_optimal} proven optimal), and the unchanged policy (iteration 0) is again a candidate. Minibatches are processed in chunks of at most 250k graph nodes with gradient accumulation, which bounds memory without changing the update. A run took ${jhMinutes(J)} (five seeds in parallel, one thread each), and no expert data is needed: the group advantage only compares the policy's own samples.`));
-  const vi = J.val_gap_init, vb = J.val_gap_best;
-  const home = s.home ? ` On the 10x10 training size the change is ${jhCI(s.home.after_minus_before)} pp, ${s.home.after_minus_before[1] > 0 ? "a significant loss: specialising on job-heavy shapes costs some accuracy on square ones" : s.home.after_minus_before[2] < 0 ? "a significant gain" : "not significant, so there is no measurable forgetting"}.` : "";
-  out.push(P(`On the job-heavy validation set the mean gap fell from ${f2(vi[0])} +- ${f2(vi[1])}% (unchanged policy) to ${f2(vb[0])} +- ${f2(vb[1])}% (selected checkpoints${t && t.kept_init ? `; ${t.kept_init} of ${t.n_seeds} seeds kept the unchanged policy` : ""}). On the test groups (Figure 8; paired differences in Table A3) the fine-tuned policy is significantly better on ${s.improved.length} of ${J.rows.length} groups and significantly worse on ${s.hurt.length ? joinAnd(s.hurt.map((r) => r.suite)) : "none"}. On the ${s.heavy.length} job-heavy Taillard groups: ${s.heavy.map((r) => `${r.suite} ${f2(r.before[0])}% -> ${f2(r.after[0])}% (best rule ${r.best_rule} ${f2(r.rule)}%)`).join("; ")}. Overall, fine-tuning ${jhCount(s.winsBefore.length, s.winsAfter.length, s.larger.length)}.${home}${R_jobheavyControl(s)}`));
-  out.push(...figure("figures/jobheavy.png", 560, "Figure 8. Gap per test group before (blue) and after (orange) job-heavy fine-tuning (mean +- std over 5 seeds, greedy decoding). The dash marks the best dispatching rule of each group; shaded groups are those where the 10x10 policy was significantly worse than that rule."));
-  let why;
-  const ctrlOk = !s.heavyCtrl.length || s.heavyBeatsCtrl.length === s.heavyCtrl.length;
-  if (s.heavy.length && s.heavyImproved.length === s.heavy.length) {
-    why = `Every job-heavy group improves significantly, although training used only 10-machine instances of at most 50 jobs and the test groups have 15 or 20 machines and up to 100 jobs. ${ctrlOk ? "This points to the training distribution, rather than the architecture, as the main cause of the failure in Section 6.4." : "The control shows that some of this gain also comes from training longer, so the training distribution explains the failure only in part."} ${s.heavyWins.length === s.heavy.length ? `The policy now beats the best rule on all ${s.heavy.length} job-heavy groups${s.heavySigWins.length < s.heavy.length ? ` (significantly on ${s.heavySigWins.length})` : ""}.` : `The rules nevertheless stay ahead on ${joinAnd(s.heavy.filter((r) => r.after[0] >= r.rule).map((r) => r.suite))}.`}`;
-  } else if (s.heavyImproved.length) {
-    why = `Only ${joinAnd(s.heavyImproved.map((r) => r.suite))} improve significantly, so the training distribution explains the failure only in part; the size of the test instances (up to 100 jobs and 20 machines against at most 50 x 10 in training) is a likely remaining factor.`;
-  } else {
-    why = "No job-heavy group improves significantly, so the failure is not explained by the training distribution alone. We report this negative result as found.";
+  out.push(P(`Section 6.4 locates the policy's weakness in groups with 2.5 or more jobs per machine, a ratio it never saw in training. We therefore continued PPO from each seed's policy with the unchanged recipe for 40 iterations on random **job-heavy** instances (20x10, 30x10, 40x10 and 50x10 in rotation, so only the job/machine ratio changes), selecting checkpoints on 64 job-heavy validation instances.${s.heavyCtrl.length ? " A **control** spends the same 40 iterations on 10x10 instances with the same selection, to separate the training shapes from training longer." : ""} No expert data is needed at the new sizes, because the group advantage only compares the policy's own samples; a run took ${jhMinutes(J)} (details in Appendix B).`));
+  const heavyTxt = s.heavy.map((r) => `${r.suite} ${f2(r.before[0])}% -> ${f2(r.after[0])}% (best rule ${r.best_rule} ${f2(r.rule)}%)`).join("; ");
+  const parts = [];
+  parts.push(`Fine-tuning ${s.heavyImproved.length ? `significantly improves ${allOf(s.heavyImproved.length, s.heavy.length)} job-heavy Taillard groups` : "does not significantly improve the job-heavy Taillard groups"} (Figure 8, Table A3): ${heavyTxt}.`);
+  parts.push(`It ${jhCount(s.winsBefore.length, s.winsAfter.length, s.larger.length)}${s.heavyWins.length ? ` (on the job-heavy groups significantly so on ${allOf(s.heavySigWins.length, s.heavy.length)})` : ""}.`);
+  if (s.heavyCtrl.length) {
+    const ctrlGain = s.heavyCtrl.filter((r) => r.control_minus_before[2] < 0).length;
+    const gains = s.heavyCtrl.map((r) => -r.control_minus_before[0]);
+    const margins = s.heavyCtrl.map((r) => -r.after_minus_control[0]);
+    const all = s.heavyBeatsCtrl.length === s.heavyCtrl.length;
+    parts.push(`${ctrlGain ? `The control improves the same groups too (by ${f2(Math.min(...gains))}-${f2(Math.max(...gains))} pp), but` : "The control does not significantly improve them, and"} the job-heavy fine-tune is significantly better than the control on ${allOf(s.heavyBeatsCtrl.length, s.heavyCtrl.length)}${s.heavyBeatsCtrl.length ? `, by ${f2(Math.min(...margins))}-${f2(Math.max(...margins))} pp` : ""}, so ${all ? (ctrlGain ? "most of the gain comes from the training shapes rather than from the extra training" : "the gain comes from the training shapes") : "the training shapes explain only part of the gain"}.`);
   }
-  out.push(P(`${why} The extension keeps the architecture, features and PPO recipe of the main study; it changes only what the policy practises on, which is cheap because the group advantage needs neither a critic nor an expert at the new sizes.`));
+  const ctrlOk = !s.heavyCtrl.length || s.heavyBeatsCtrl.length === s.heavyCtrl.length;
+  if (s.heavy.length && s.heavyImproved.length === s.heavy.length && ctrlOk) {
+    parts.push("Training used only 10-machine instances of at most 50 jobs, yet the gains carry over to groups with 15 or 20 machines and up to 100 jobs, so the failure in Section 6.4 is mainly a matter of the training distribution rather than of the architecture.");
+  } else if (!s.heavyImproved.length) {
+    parts.push("The failure in Section 6.4 is therefore not explained by the training distribution alone; we report this negative result as found.");
+  }
+  if (s.hurt.length) {
+    const ctrlNoLoss = s.hurt.every((r) => r.control && r.control_minus_before[1] <= 0);
+    parts.push(`The price is specialisation: the policy got significantly worse on ${joinAnd(s.hurt.map((r) => r.suite))} (by ${jhCostRange(s)})${ctrlNoLoss ? ", where the control shows no significant loss" : ""}, so training on a mixture of square and job-heavy shapes from the start is the natural next step.`);
+  } else if (s.home) {
+    parts.push(`On the 10x10 training size the change is ${jhCI(s.home.after_minus_before)} pp, so there is no measurable forgetting.`);
+  }
+  out.push(P(parts.join(" ")));
+  out.push(...figure("figures/jobheavy.png", 560, "Figure 8. Gap per test group before (blue) and after (orange) job-heavy fine-tuning (mean +- std over 5 seeds, greedy decoding). The dash marks the best dispatching rule of each group; shaded groups are those where the 10x10 policy was significantly worse than that rule."));
   return out;
+}
+
+// Appendix B: the extension's setup details, kept out of the page-limited body.
+function R_jobheavyDetails(s) {
+  const { J } = s;
+  const vi = J.val_gap_init, vb = J.val_gap_best, cb = J.control_val_gap_best;
+  return P(`**Job-heavy extension (Section 6.7).** Training shapes rotate per iteration (one shape per batch, since a batch must share a shape); all other PPO settings equal the proposed configuration. Validation: 16 instances each of 20x10, 30x10, 40x10 and 50x10 (seeds 1210, 1310, 1410, 1510) with CP-SAT references at a 5 s limit, ${J.val_optimal} of ${J.val_instances} proven optimal; checkpoints are selected by mean gap because the shapes differ, and iteration 0 is a candidate. Minibatches are split into chunks of at most 250k graph nodes and the gradients accumulated, which bounds memory and leaves the update unchanged (a unit test checks this). The mean validation gap fell from ${f2(vi[0])} +- ${f2(vi[1])}% (unchanged policy) to ${f2(vb[0])} +- ${f2(vb[1])}%${cb ? ` (control: ${f2(cb[0])} +- ${f2(cb[1])}%)` : ""}. The runs used one CPU thread each, five seeds plus the control in parallel. Tables A3 and A4 give the per-group results with paired 95% bootstrap CIs.`);
 }
 
 function R_device(data) {

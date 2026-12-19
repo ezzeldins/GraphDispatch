@@ -1,0 +1,29 @@
+# Control for the job-heavy extension: the same 40 extra PPO iterations from the same checkpoints,
+# but on 10x10 instances. Everything else matches gnn_bc_ppo_jobheavy, including checkpoint selection
+# on the job-heavy validation set, so the training shapes are the only difference.
+name: gnn_bc_ppo_more10x10
+label: GNN-BC+PPO + 40 more 10x10 iterations (control)
+algo: ppo
+val_set: [data/val_20x10.npz, data/val_30x10.npz, data/val_40x10.npz, data/val_50x10.npz]
+policy:
+  hidden: 32
+  layers: 3
+  relations: [job, machine]
+ppo:
+  n_jobs: 10
+  n_machines: 10
+  iterations: 40
+  envs: 32
+  advantage: group
+  group_size: 8
+  epochs: 2
+  minibatches: 4
+  lr: 3.0e-4
+  lr_final_frac: 0.1
+  clip: 0.2
+  entropy_coef: 0.01
+  max_grad_norm: 0.5
+  eval_every: 5
+  select_metric: gap
+  max_chunk_nodes: 250000
+  init_checkpoint: checkpoints/gnn_bc_ppo/seed{seed}/best.pt

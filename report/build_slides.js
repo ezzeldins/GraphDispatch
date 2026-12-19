@@ -330,6 +330,40 @@ function image(s, rel, x, y, w, alt) {
   s.addNotes(`Left: the gap per instance group with greedy decoding, models never trained beyond 10x10. Right: robustness. ${robustNote} Downtime is never seen in training; making it an explicit feature is future work.`);
 }
 
+// 10b ------------------------- extension: job-heavy fine-tuning (only if it was run)
+const JH = data.jobheavy && data.jobheavy.rows && data.jobheavy.rows.length ? data.jobheavy : null;
+if (JH) {
+  const s = slide("GD Content", "Results", "Scaling up: fine-tuning on job-heavy instances");
+  image(s, "figures/jobheavy_slide.png", 0.4, 1.08, 4.55, "Gap before and after job-heavy fine-tuning");
+  const big = JH.rows.filter((r) => r.suite !== "10x10");
+  const heavy = JH.rows.filter((r) => r.ratio !== null && r.ratio >= 2.5);
+  const home = JH.rows.find((r) => r.suite === "10x10");
+  const wins = (k) => big.filter((r) => r[k][0] < r.rule).length;
+  const minutes = JH.training ? `${Math.round(JH.training.minutes_mean)} min` : "about 30 min";
+  const homeTxt = !home ? "" : home.after_minus_before[1] > 0 ? `; 10x10 cost: +${f2(home.after_minus_before[0])} pp`
+    : home.after_minus_before[2] < 0 ? `; 10x10 also improves (${f2(home.after_minus_before[0])} pp)` : "; no measurable loss on 10x10";
+  const ctrl = heavy.filter((r) => r.control);
+  const ctrlTxt = ctrl.length ? `. Control (same 40 iterations on 10x10): job-heavy ${ctrl.map((r) => f1(r.control_minus_before[0])).join(" / ")} pp` : "";
+  const facts = [
+    ["Setup", `40 more PPO iterations on 20x10 ... 50x10 (2-5 jobs per machine); no new expert data; ${minutes} per run on the CPU`],
+    ["Job-heavy Taillard", heavy.map((r) => `${r.suite}: ${f1(r.before[0])}% \u2192 ${f1(r.after[0])}% (rule ${f1(r.rule)}%)`).join("\n")],
+    ["Overall", `beats the best rule on ${wins("after")} of ${big.length} larger groups (before: ${wins("before")})${homeTxt}${ctrlTxt}`],
+  ];
+  facts.forEach(([k, v], i) => {
+    const y = 1.1 + i * 1.3;
+    card(s, 5.25, y, 4.25, 1.16, `jh fact ${i}`);
+    text(s, k, { x: 5.4, y: y + 0.1, w: 4.0, h: 0.32, fontSize: 13, bold: true, color: C.accent1 });
+    text(s, v, { x: 5.4, y: y + 0.44, w: 4.0, h: 0.66, fontSize: 11 });
+  });
+  const dev = data.device_bench;
+  if (dev) {
+    text(s, "Also tested: the Apple GPU (MPS) is slower than the CPU at every size.",
+      { x: 5.25, y: 4.94, w: 4.25, h: 0.2, fontSize: 9, color: C.accent4 });
+  }
+  const improvedHeavy = heavy.filter((r) => r.after_minus_before[2] < 0).length;
+  s.addNotes(`The 10x10 policy lost to the rules only where jobs outnumber machines by 2.5 or more, a regime it never saw. So we continued PPO, unchanged recipe, on job-heavy instances with 10 machines and 20 to 50 jobs; only the job/machine ratio changes. Fine-tuning significantly improves ${improvedHeavy} of the ${heavy.length} job-heavy groups${ctrl.length ? `, and it beats a control that spent the same 40 iterations on 10x10 on ${heavy.filter((r) => r.control && r.after_minus_control[2] < 0).length} of them, so it is the training shapes, not just longer training` : ""}. The policy now beats the best rule on ${wins("after")} of ${big.length} larger groups, up from ${wins("before")}. No expert is needed at the new sizes: the group advantage only compares the policy's own samples. We also tried the Apple GPU through Metal: for this 32-wide network it is slower than the CPU at every size${dev ? ` (at most ${f2(Math.max(...dev.mps))} against at least ${f2(Math.min(...dev.cpu))} million nodes per second in a training update)` : ""}, because the work is gathers and normalisation, not big matrix products.`);
+}
+
 // 11 -------------------------------------------------------- conclusion
 {
   const s = slide("GD Content", "Conclusion", "Limitations, conclusion and future work");
@@ -345,7 +379,7 @@ function image(s, rel, x, y, w, alt) {
     ["Future work", C.accent2, [
       "self-improvement / DAgger with CP-SAT as online expert",
       "train with breakdowns and arrivals; downtime as features",
-      "machine-conflict edges and attention; larger training sizes"]],
+      JH ? "machine-conflict edges and attention; mixed-shape training from the start" : "machine-conflict edges and attention; larger training sizes"]],
   ];
   cols.forEach(([t, color, lines], i) => {
     const x = 0.5 + i * 3.05;
@@ -362,7 +396,8 @@ function image(s, rel, x, y, w, alt) {
 {
   const s = slide("GD Content", "Conclusion", "Reproducibility and references");
   card(s, 0.5, 1.2, 5.0, 3.7, "code card", "1B2430");
-  const cmds = ["pip install -r requirements.txt", "python -m pytest -q      # 26 tests", "bash scripts/run_all.sh  # all (~3 h)",
+  const cmds = ["pip install -r requirements.txt", "python -m pytest -q      # 29 tests", "bash scripts/run_all.sh  # all (~3 h)",
+    ...(JH ? ["bash scripts/run_jobheavy.sh  # extension"] : []),
     "", "# principal experiment (~25 min)", "python scripts/train.py \\", "  --config configs/gnn_bc.yaml --seed 0",
     "python scripts/train.py \\", "  --config configs/gnn_bc_ppo.yaml --seed 0", "", "node report/build_report.js", "node report/build_slides.js"];
   text(s, cmds.join("\n"), { x: 0.7, y: 1.4, w: 4.6, h: 3.3, fontSize: 11.5, color: C.background1, fontFace: "Courier New" });

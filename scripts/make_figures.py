@@ -9,6 +9,7 @@ import csv
 import json
 import sys
 from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
 
 import matplotlib
@@ -32,6 +33,10 @@ SLOTS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4
 GRAY, INK, INK2, GRID = "#9c9c9c", "#191919", "#666666", "#e6e6e6"
 OURS = "GNN-BC+PPO (ours)"
 RULE_NAMES = ("FDD/MWKR", "MWKR", "MOR", "FIFO", "SPT", "Random")
+# Follow-up experiments reported in their own section, kept out of the main study's tables.
+JOBHEAVY_CFG = "gnn_bc_ppo_jobheavy"
+CONTROL_CFG = "gnn_bc_ppo_more10x10"  # same extra PPO budget on 10x10: separates "job-heavy" from "more training"
+EXTENSIONS = {JOBHEAVY_CFG, CONTROL_CFG}
 
 plt.rcParams.update({
     "font.family": "DejaVu Sans", "font.size": 10, "axes.edgecolor": GRAY, "axes.labelcolor": INK2,
@@ -342,19 +347,28 @@ def bootstrap_diff(a: np.ndarray, b: np.ndarray, n: int = 10_000, seed: int = 0)
     return float(d.mean()), float(np.percentile(boots, 2.5)), float(np.percentile(boots, 97.5))
 
 
+@lru_cache(maxsize=1)
+def _gaps_by_block() -> dict[tuple[str, str, str], dict[str, list[float]]]:
+    """eval_long.csv indexed once: (suite, method, mode) -> instance -> gaps over seeds."""
+    idx: dict = defaultdict(lambda: defaultdict(list))
+    for r in read_csv(RES / "eval_long.csv"):
+        idx[(r["suite"], r["method"], r["mode"])][r["instance"]].append(float(r["gap"]))
+    return idx
+
+
 def per_instance_gaps(suite: str, method: str, mode: str = "greedy") -> np.ndarray:
     """Seed-averaged gap per instance, ordered by instance name."""
-    acc = defaultdict(list)
-    for r in read_csv(RES / "eval_long.csv"):
-        if r["suite"] == suite and r["method"] == method and r["mode"] == mode:
-            acc[r["instance"]].append(float(r["gap"]))
+    acc = _gaps_by_block().get((suite, method, mode), {})
     return np.array([np.mean(acc[k]) for k in sorted(acc)])
 
 
-def training_stats() -> list[dict]:
+def training_stats(names: set[str] | None = None) -> list[dict]:
+    """Per-config training summary; default: every config of the main study (no extensions)."""
     out = []
     for p in sorted(Path("configs").glob("*.yaml")):
         raw = yaml.safe_load(p.read_text())
+        if (raw["name"] not in names) if names is not None else (raw["name"] in EXTENSIONS):
+            continue
         sums = [json.loads(f.read_text()) for f in sorted(Path("checkpoints", raw["name"]).glob("seed*/summary.json"))]
         if not sums:
             continue
@@ -376,8 +390,35 @@ def training_stats() -> list[dict]:
     return out
 
 
-def export_report_data(S, methods: list[tuple[str, str]], suites: list[str]) -> None:
+def device_benchmark(path: Path = RES / "bench_device.txt") -> dict | None:
+    """Update throughput (M nodes/s) per size from scripts/bench_device.py output: CPU (best thread
+    count) vs MPS. Only the first block (default node budget) is used."""
+    if not path.exists():
+        return None
+    cpu: dict[str, float] = {}
+    mps: dict[str, float] = {}
+    for line in path.read_text().splitlines():
+        if line.startswith("node budget"):
+            break
+        parts = line.replace("|", " ").split()
+        if len(parts) >= 6 and "x" in parts[0] and parts[1] in ("cpu", "mps"):
+            size, rate = parts[0], float(parts[-1])
+            if parts[1] == "mps":
+                mps[size] = rate
+            else:
+                cpu[size] = max(cpu.get(size, 0.0), rate)
+    sizes = [k for k in cpu if k in mps]
+    if not sizes:
+        return None
+    return {"sizes": sizes, "cpu": [cpu[k] for k in sizes], "mps": [mps[k] for k in sizes]}
+
+
+def export_report_data(S, methods: list[tuple[str, str]], suites: list[str], jobheavy: dict | None) -> None:
     data: dict = {"suites": suites, "main": [], "training": training_stats()}
+    if bench := device_benchmark():
+        data["device_bench"] = bench
+    if jobheavy:
+        data["jobheavy"] = jobheavy
     for m, mode in methods:
         cells = {s: S[(s, m, mode)][:3] for s in suites if (s, m, mode) in S}
         if cells:
@@ -417,6 +458,136 @@ def export_report_data(S, methods: list[tuple[str, str]], suites: list[str]) -> 
     (RES / "report_data.json").write_text(json.dumps(data, indent=1, allow_nan=False))  # strict JSON for Node
 
 
+# ------------------------------------------------- extension: job-heavy fine-tuning
+def suite_ratio(suite: str) -> float | None:
+    """Jobs per machine of a test group ('ta 50x15' -> 3.33); None for mixed-shape groups."""
+    shape = suite.split()[-1]
+    if "x" not in shape:
+        return None
+    n, m = map(int, shape.split("x"))
+    return n / m
+
+
+def jobheavy_analysis(S, suites: list[str]) -> dict | None:
+    """The proposed policy before and after job-heavy fine-tuning, with the best rule per group."""
+    labels = labels_by_name()
+    label, control = labels.get(JOBHEAVY_CFG), labels.get(CONTROL_CFG)
+    if not label or not any(k[1] == label for k in S):
+        return None
+    rows = []
+    for s in suites:
+        if (s, label, "greedy") not in S or (s, OURS, "greedy") not in S:
+            continue
+        rules = [r for r in RULE_NAMES if (s, r, "greedy") in S]
+        best_rule = min(rules, key=lambda r: S[(s, r, "greedy")][0])
+        after, before, rule = (per_instance_gaps(s, m) for m in (label, OURS, best_rule))
+        if not (len(after) == len(before) == len(rule)):
+            raise ValueError(f"{s}: instance sets differ between methods")
+        row = {"suite": s, "ratio": suite_ratio(s), "n_instances": len(after),
+               "before": S[(s, OURS, "greedy")][:2], "after": S[(s, label, "greedy")][:2],
+               "best_rule": best_rule, "rule": S[(s, best_rule, "greedy")][0],
+               "after_minus_before": bootstrap_diff(after, before),
+               "after_minus_rule": bootstrap_diff(after, rule),
+               "before_minus_rule": bootstrap_diff(before, rule),
+               "control": None, "control_minus_before": None, "after_minus_control": None}
+        if control and (s, control, "greedy") in S:
+            ctrl = per_instance_gaps(s, control)
+            row.update(control=S[(s, control, "greedy")][:2], control_minus_before=bootstrap_diff(ctrl, before),
+                       after_minus_control=bootstrap_diff(after, ctrl))
+        rows.append(row)
+    raw = yaml.safe_load(Path("configs", f"{JOBHEAVY_CFG}.yaml").read_text())
+    val = [i for path in raw["val_set"] for i in load_set(path)]
+    train = training_stats({JOBHEAVY_CFG})
+    ctrl_train = training_stats({CONTROL_CFG})
+    return {"label": label, "control_label": control if any(r["control"] for r in rows) else None,
+            "rows": rows, "training": train[0] if train else None,
+            "control_training": ctrl_train[0] if ctrl_train else None,
+            "val_instances": len(val), "val_optimal": sum(i.reference_is_optimal for i in val),
+            **val_gaps(JOBHEAVY_CFG, ""), **val_gaps(CONTROL_CFG, "control_")}
+
+
+def val_gaps(name: str, prefix: str) -> dict:
+    """Validation gap of the warm start (iteration 0) and of the selected checkpoint, mean and std over seeds."""
+    init, best = [], []
+    for f in sorted(Path("checkpoints", name).glob("seed*/train_log.csv")):
+        logged = [float(x["val_gap"]) for x in read_csv(f) if x["val_gap"]]
+        init.append(logged[0])
+        best.append(min(logged))
+    ms = lambda v: (float(np.mean(v)), float(np.std(v))) if v else None
+    return {f"{prefix}val_gap_init": ms(init), f"{prefix}val_gap_best": ms(best)}
+
+
+SLIDE_GROUPS = ("10x10", "ta 30x15", "ta 30x20", "ta 50x15", "ta 50x20", "ta 100x20")
+
+
+def fig_jobheavy(jh: dict, out: str = "jobheavy.png", slide: bool = False) -> None:
+    """Gap per test group before/after job-heavy fine-tuning; the best rule of each group as a dash.
+    The slide version shows only the training size and the five largest Taillard groups."""
+    rows = [r for r in jh["rows"] if r["suite"] in SLIDE_GROUPS] if slide else jh["rows"]
+    fs = 11 if slide else 7
+    fig, ax = plt.subplots(figsize=(6.4, 4.0) if slide else (8.6, 3.6))
+    x = np.arange(len(rows))
+    lost = [k for k, r in enumerate(rows) if r["before_minus_rule"][1] > 0]  # rule significantly better
+    for k in lost:
+        ax.axvspan(k - 0.45, k + 0.45, color=GRID, alpha=0.7, linewidth=0, zorder=0)
+    before = np.array([r["before"] for r in rows])
+    after = np.array([r["after"] for r in rows])
+    for k in x:
+        ax.plot([k - 0.12, k + 0.12], [before[k, 0], after[k, 0]], color=GRAY, lw=1, zorder=1)
+    h_before = ax.errorbar(x - 0.12, before[:, 0], yerr=before[:, 1], fmt="o", ms=6, color=SLOTS[0],
+                           elinewidth=1, capsize=2, zorder=3)
+    h_after = ax.errorbar(x + 0.12, after[:, 0], yerr=after[:, 1], fmt="o", ms=6, color=SLOTS[1],
+                          elinewidth=1, capsize=2, zorder=3)
+    (h_rule,) = ax.plot(x, [r["rule"] for r in rows], ls="none", marker="_", ms=16, mew=2.5, color=INK2, zorder=2)
+    if lost:
+        ax.text(np.mean(lost), ax.get_ylim()[1], "10x10 policy lost\nto the best rule" if slide
+                else "10x10 policy lost to the best rule", ha="center", va="bottom", fontsize=fs - 1, color=INK2)
+    labels = [r["suite"].replace("OR-Lib classic", "OR-Lib") + "\n" + (f"{r['ratio']:.1f}" if r["ratio"] else "mixed")
+              for r in rows]
+    ax.set_xticks(x, labels, fontsize=fs)
+    ax.tick_params(axis="x", length=0)
+    ax.grid(axis="x", visible=False)
+    ax.set_xlabel("test group (second line: jobs per machine)", fontsize=fs if slide else fs + 1)
+    ax.set_ylabel("gap to reference (%)", fontsize=fs + 1)
+    ax.set_xlim(-0.6, len(rows) - 0.4)
+    ax.legend([h_before, h_after, h_rule], ["ours, trained on 10x10", "+ job-heavy PPO fine-tune",
+                                             "best rule of the group"],
+              fontsize=fs if slide else fs + 1, ncol=2 if slide else 3, loc="upper center",
+              bbox_to_anchor=(0.5, -0.3 if slide else -0.24), frameon=False)
+    if not slide:
+        ax.set_title("Job-heavy fine-tuning (greedy decoding, mean ± std over 5 seeds)", loc="left",
+                     fontsize=fs + 3, color=INK, pad=14)
+    fig.savefig(FIG / out)
+    plt.close(fig)
+
+
+def write_jobheavy_table(jh: dict) -> None:
+    ci = lambda d: f"{d[0]:+.2f} [{d[1]:+.2f}, {d[2]:+.2f}]"
+    lines = ["", f"## Extension: {jh['label']}", "",
+             "| Group | jobs/machine | ours (10x10) | + job-heavy fine-tune | after - before (95% CI) "
+             "| best rule | after - rule (95% CI) |", "|---|---|---|---|---|---|---|"]
+    for r in jh["rows"]:
+        ratio = f"{r['ratio']:.2g}" if r["ratio"] else "mixed"
+        lines.append(f"| {r['suite']} | {ratio} | {r['before'][0]:.2f} ± {r['before'][1]:.2f} "
+                     f"| {r['after'][0]:.2f} ± {r['after'][1]:.2f} | {ci(r['after_minus_before'])} "
+                     f"| {r['best_rule']} {r['rule']:.2f} | {ci(r['after_minus_rule'])} |")
+    if jh["val_gap_init"]:
+        lines += ["", f"Job-heavy validation gap: warm start {jh['val_gap_init'][0]:.2f} ± {jh['val_gap_init'][1]:.2f}"
+                  f" -> selected checkpoint {jh['val_gap_best'][0]:.2f} ± {jh['val_gap_best'][1]:.2f}"]
+    if jh["control_label"]:
+        lines += ["", f"Control: {jh['control_label']}", "",
+                  "| Group | control | control - before (95% CI) | job-heavy - control (95% CI) |", "|---|---|---|---|"]
+        for r in jh["rows"]:
+            if r["control"]:
+                lines.append(f"| {r['suite']} | {r['control'][0]:.2f} ± {r['control'][1]:.2f} "
+                             f"| {ci(r['control_minus_before'])} | {ci(r['after_minus_control'])} |")
+        if jh["control_val_gap_best"]:
+            lines += ["", f"Control job-heavy validation gap: selected checkpoint {jh['control_val_gap_best'][0]:.2f}"
+                      f" ± {jh['control_val_gap_best'][1]:.2f}"]
+    with open(RES / "tables.md", "a") as fh:
+        fh.write("\n".join(lines) + "\n")
+
+
 def main() -> None:
     FIG.mkdir(exist_ok=True)
     fig_disjunctive_graph()
@@ -441,7 +612,12 @@ def main() -> None:
                                "FDD/MWKR", "MWKR"], suites)
         fig_runtime_tradeoff(S, table_methods + [("CP-SAT (8 workers)", "greedy")])
         write_tables(S, table_methods, suites)
-        export_report_data(S, table_methods, suites)
+        jobheavy = jobheavy_analysis(S, suites)
+        if jobheavy:
+            fig_jobheavy(jobheavy)
+            fig_jobheavy(jobheavy, "jobheavy_slide.png", slide=True)
+            write_jobheavy_table(jobheavy)
+        export_report_data(S, table_methods, suites, jobheavy)
     if (RES / "robust_noise.csv").exists():
         fig_robustness([OURS, "GNN-BC (imitation only)", "MLP-BC+PPO (no message passing)", "FDD/MWKR",
                         "MWKR", "CP-SAT (on estimates)"])

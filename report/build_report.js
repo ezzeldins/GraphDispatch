@@ -63,6 +63,7 @@ const body = [
     ["Test", "10x10", "100", "2010", "CP-SAT, 100/100 proven optimal"],
     ["Test (generalisation)", "15x15 / 20x20", "50 / 50", "2015 / 2020", R.refNote(data)],
     ["Public benchmarks", "15x15 ... 100x20", "80 Taillard + 81 classic", "-", "optimum, best-known upper bound, or trivial LB (ta71-80)"],
+    ...R.jhDataRows(data),
   ], [2.2, 1.3, 2.0, 1.4, 2.6]),
   caption("Table 1. Data splits. Generator seeds are disjoint, and checkpoints are selected on validation only, so no test instance influences training or model selection."),
   H2("3.2 Graph definition"),
@@ -157,7 +158,7 @@ const body = [
   P("Exact commands (also in README.md). Every run writes `summary.json` with config, seed, best validation score, wall-clock and software versions; `train_log.csv` has per-iteration losses, entropy, KL, clip fraction and validation gap."),
   ...code([
     "python3.12 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt",
-    "python -m pytest -q                       # 26 tests",
+    "python -m pytest -q                       # 29 tests",
     "bash scripts/run_all.sh                   # data -> 40 training runs -> evaluation -> robustness -> figures",
     "python scripts/train.py --config configs/gnn_bc_ppo.yaml --seed 0   # a single run",
     "node report/build_report.js && node report/build_slides.js           # documents",
